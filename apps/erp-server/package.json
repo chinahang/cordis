@@ -1,0 +1,20 @@
+{
+  "name": "erp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node --import tsx src/index.ts"
+  },
+  "dependencies": {
+    "@cordis/erp-kernel": "workspace:*",
+    "@cordis/erp-services": "workspace:*",
+    "@cordis/erp-api": "workspace:*",
+    "cordis": "^4.0.0-rc.8"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.5",
+    "tsx": "^4.19.3"
+  }
+}

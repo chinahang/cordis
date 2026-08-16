@@ -1,0 +1,42 @@
+{
+  "name": "@cordis/erp-services",
+  "description": "Core services for Cordis ERP - Database, Auth, Session",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
+  "author": "Shigma <shigma10826@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cordiverse/cordis.git",
+    "directory": "packages/erp-services"
+  },
+  "bugs": {
+    "url": "https://github.com/cordiverse/cordis/issues"
+  },
+  "homepage": "https://github.com/cordiverse/cordis",
+  "keywords": [
+    "cordis",
+    "erp",
+    "services",
+    "database",
+    "auth",
+    "session"
+  ],
+  "peerDependencies": {
+    "cordis": "^4.0.0-rc.8"
+  },
+  "devDependencies": {
+    "cordis": "^4.0.0-rc.8"
+  },
+  "dependencies": {
+    "@types/pg": "^8.11.0",
+    "cosmokit": "^1.8.1",
+    "kysely": "^0.27.0",
+    "pg": "^8.12.0"
+  }
+}
