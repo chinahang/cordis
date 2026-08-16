@@ -8,9 +8,10 @@
     "start": "node --import tsx src/index.ts"
   },
   "dependencies": {
+    "@cordis/erp-api": "workspace:*",
+    "@cordis/erp-finance": "workspace:*",
     "@cordis/erp-kernel": "workspace:*",
     "@cordis/erp-services": "workspace:*",
-    "@cordis/erp-api": "workspace:*",
     "cordis": "^4.0.0-rc.8"
   },
   "devDependencies": {

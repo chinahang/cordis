@@ -187,12 +187,27 @@ export async function sessionMiddleware(ctx: Context, next: () => Promise<void>)
 
 ```typescript
 // packages/erp-kernel/src/types.ts
+export interface ColumnDefinition {
+  name: string
+  type: string
+  primary?: boolean
+  unique?: boolean
+  notNull?: boolean
+  default?: string
+  references?: string  // 格式: 'table_name(column_name)'
+}
+
+export interface TableDefinition {
+  name: string
+  columns: ColumnDefinition[]
+}
+
 export interface ErpPlugin {
   name: string
   version: string
   
-  // 数据库迁移
-  migrations: Migration[]
+  // 数据库表定义（Schema-first）
+  tables?: TableDefinition[]
   
   // 路由注册
   routes: RouteDefinition[]
@@ -221,85 +236,413 @@ export interface EventDefinition {
 }
 ```
 
-#### 2.4.2 财务模块示例
+#### 2.4.2 表命名规范
+
+- 插件表名前缀：`{plugin_name}_{table_name}`
+- 例如：`finance_accounts`, `inventory_products`, `sales_orders`
+- 避免表名冲突，清晰标识归属
+
+#### 2.4.3 统一插件模板结构（多文件）
+
+每个 ERP 模块采用统一的多文件结构，职责清晰：
+
+```
+packages/finance/
+├── src/
+│   ├── index.ts         # 插件入口（ErpPlugin 对象）
+│   ├── types.ts         # TypeScript 类型定义
+│   ├── tables.ts        # 数据库表定义
+│   ├── routes.ts        # API 路由
+│   ├── events.ts        # 事件处理
+│   └── service.ts       # 业务逻辑服务（可选）
+├── package.json
+└── tsconfig.json
+```
+
+**index.ts（插件入口）**
+
+```typescript
+import { ErpPlugin } from '@cordis/erp-kernel'
+import { tables } from './tables'
+import { routes } from './routes'
+import { events } from './events'
+import { FinanceService } from './service'
+
+export const financePlugin: ErpPlugin = {
+  name: 'finance',
+  version: '1.0.0',
+  tables,
+  routes,
+  events,
+
+  onInit: async (ctx) => {
+    ctx.plugin(FinanceService)
+  },
+
+  onUninstall: async (ctx) => {
+    // 自定义卸载逻辑
+  },
+}
+
+export * from './types'
+export { FinanceService } from './service'
+```
+
+**types.ts（类型定义）**
+
+```typescript
+export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense'
+
+export interface Account {
+  id: string
+  code: string
+  name: string
+  type: AccountType
+  parentId: string | null
+  createdAt: Date
+}
+
+export interface JournalEntry {
+  id: string
+  date: string
+  reference: string
+  description: string
+  createdBy: string
+  createdAt: Date
+}
+
+export interface JournalLine {
+  id: string
+  entryId: string
+  accountId: string
+  debit: number
+  credit: number
+}
+```
+
+**tables.ts（表定义）**
+
+```typescript
+import { TableDefinition } from '@cordis/erp-kernel'
+
+export const tables: TableDefinition[] = [
+  {
+    name: 'finance_accounts',
+    columns: [
+      { name: 'id', type: 'UUID', primary: true, default: 'gen_random_uuid()' },
+      { name: 'code', type: 'VARCHAR(20)', unique: true, notNull: true },
+      { name: 'name', type: 'VARCHAR(100)', notNull: true },
+      { name: 'type', type: 'VARCHAR(20)', notNull: true },
+      { name: 'parent_id', type: 'UUID', references: 'finance_accounts(id)' },
+      { name: 'created_at', type: 'TIMESTAMP', default: 'NOW()' },
+    ],
+  },
+  {
+    name: 'finance_journal_entries',
+    columns: [
+      { name: 'id', type: 'UUID', primary: true, default: 'gen_random_uuid()' },
+      { name: 'date', type: 'DATE', notNull: true },
+      { name: 'reference', type: 'VARCHAR(50)' },
+      { name: 'description', type: 'TEXT' },
+      { name: 'created_by', type: 'UUID' },
+      { name: 'created_at', type: 'TIMESTAMP', default: 'NOW()' },
+    ],
+  },
+  {
+    name: 'finance_journal_lines',
+    columns: [
+      { name: 'id', type: 'UUID', primary: true, default: 'gen_random_uuid()' },
+      { name: 'entry_id', type: 'UUID', notNull: true, references: 'finance_journal_entries(id)' },
+      { name: 'account_id', type: 'UUID', notNull: true, references: 'finance_accounts(id)' },
+      { name: 'debit', type: 'DECIMAL(15,2)', notNull: true, default: '0' },
+      { name: 'credit', type: 'DECIMAL(15,2)', notNull: true, default: '0' },
+    ],
+  },
+]
+```
+
+**routes.ts（路由定义）**
+
+```typescript
+import { RouteDefinition } from '@cordis/erp-kernel'
+
+export const routes: RouteDefinition[] = [
+  {
+    method: 'GET',
+    path: '/api/finance/info',
+    handler: async (ctx) => ({
+      module: 'finance',
+      version: '1.0.0',
+      tables: ['finance_accounts', 'finance_journal_entries', 'finance_journal_lines'],
+    }),
+  },
+  {
+    method: 'GET',
+    path: '/api/finance/accounts',
+    handler: async (ctx) => {
+      const db = ctx['db'] as any
+      return db.instance.selectFrom('finance_accounts').selectAll().execute()
+    },
+    auth: true,
+  },
+  {
+    method: 'POST',
+    path: '/api/finance/accounts',
+    handler: async (ctx) => {
+      const db = ctx['db'] as any
+      const { code, name, type } = ctx['request']?.body || {}
+      return db.instance.insertInto('finance_accounts').values({ code, name, type }).returningAll().executeTakeFirst()
+    },
+    auth: true,
+    permissions: ['finance:write'],
+  },
+]
+```
+
+**events.ts（事件定义）**
+
+```typescript
+import { EventDefinition } from '@cordis/erp-kernel'
+
+export const events: EventDefinition[] = [
+  {
+    name: 'inventory:stock-moved',
+    handler: async (ctx, data) => {
+      console.log('Stock moved:', data)
+    },
+  },
+]
+```
+
+**service.ts（业务逻辑服务）**
+
+```typescript
+import { Context, Service } from 'cordis'
+
+export class FinanceService extends Service {
+  static provide = 'finance'
+
+  constructor(ctx: Context) {
+    super(ctx, 'finance')
+  }
+
+  async getAccounts() {
+    const db = this.ctx['db'] as any
+    return db.instance.selectFrom('finance_accounts').selectAll().execute()
+  }
+
+  async createAccount(data: { code: string; name: string; type: string }) {
+    const db = this.ctx['db'] as any
+    return db.instance.insertInto('finance_accounts').values(data).returningAll().executeTakeFirst()
+  }
+}
+```
+
+#### 2.4.4 erp-kernel 自动迁移机制
+
+```typescript
+// packages/erp-kernel/src/index.ts
+export class ErpKernelService extends Service {
+  private plugins: ErpPlugin[] = []
+  private tableDefinitions: TableDefinition[] = []
+  
+  registerPlugin(plugin: ErpPlugin) {
+    this.plugins.push(plugin)
+    
+    // 收集所有插件的表定义
+    if (plugin.tables) {
+      this.tableDefinitions.push(...plugin.tables)
+    }
+    
+    // 注册路由和事件
+    this.routes.push(...plugin.routes)
+    this.events.push(...plugin.events)
+  }
+  
+  // 生成并执行迁移
+  async initialize() {
+    // 1. 检查哪些表不存在
+    // 2. 生成 CREATE TABLE SQL
+    // 3. 执行迁移
+    // 4. 记录已执行的迁移
+    
+    for (const table of this.tableDefinitions) {
+      await this.createTableIfNotExists(table)
+    }
+  }
+  
+  private async createTableIfNotExists(table: TableDefinition) {
+    const sql = this.generateCreateTableSQL(table)
+    await this.ctx.db.instance.executeQuery(sql)
+  }
+  
+  private generateCreateTableSQL(table: TableDefinition): string {
+    const columns = table.columns.map(col => {
+      let definition = `${col.name} ${col.type}`
+      if (col.primary) definition += ' PRIMARY KEY'
+      if (col.unique) definition += ' UNIQUE'
+      if (col.notNull) definition += ' NOT NULL'
+      if (col.default) definition += ` DEFAULT ${col.default}`
+      return definition
+    }).join(', ')
+    
+    const foreignKeys = table.columns
+      .filter(col => col.references)
+      .map(col => `FOREIGN KEY (${col.name}) REFERENCES ${col.references}`)
+      .join(', ')
+    
+    const allColumns = foreignKeys ? `${columns}, ${foreignKeys}` : columns
+    
+    return `CREATE TABLE IF NOT EXISTS ${table.name} (${allColumns})`
+  }
+}
+```
+
+#### 2.4.5 插件移除迁移脚本控制
+
+当插件被移除时，通过迁移脚本控制数据库表的处理：
+
+```typescript
+// packages/erp-kernel/src/types.ts
+export interface ErpPlugin {
+  name: string
+  version: string
+  tables?: TableDefinition[]
+  routes: RouteDefinition[]
+  events: EventDefinition[]
+  
+  // 迁移脚本
+  migrations?: {
+    up: (db: Kysely<any>) => Promise<void>
+    down: (db: Kysely<any>) => Promise<void>
+  }
+  
+  // 生命周期钩子
+  onInit?: (ctx: Context) => Promise<void>
+  onDestroy?: (ctx: Context) => Promise<void>
+  onUninstall?: (ctx: Context) => Promise<void>  // 新增：插件卸载钩子
+}
+```
+
+```typescript
+// packages/erp-kernel/src/index.ts
+export class ErpKernelService extends Service {
+  async uninstallPlugin(pluginName: string) {
+    const plugin = this.plugins.find(p => p.name === pluginName)
+    if (!plugin) throw new Error(`Plugin ${pluginName} not found`)
+    
+    // 1. 调用插件的 onUninstall 钩子（可选：备份数据、记录日志）
+    if (plugin.onUninstall) {
+      await plugin.onUninstall(this.ctx)
+    }
+    
+    // 2. 执行 down 迁移（删除表）
+    if (plugin.migrations?.down) {
+      await plugin.migrations.down(this.ctx.db.instance)
+    }
+    
+    // 3. 从注册列表移除
+    this.plugins = this.plugins.filter(p => p.name !== pluginName)
+    
+    // 4. 清理路由和事件
+    this.routes = this.routes.filter(r => !plugin.routes.includes(r))
+    this.events = this.events.filter(e => !plugin.events.includes(e))
+    
+    // 5. 清理表定义
+    if (plugin.tables) {
+      this.tableDefinitions = this.tableDefinitions.filter(t => 
+        !plugin.tables!.some(pt => pt.name === t.name)
+      )
+    }
+    
+    this.ctx.logger.info(`Plugin ${pluginName} uninstalled`)
+  }
+}
+```
+
+**使用示例：财务模块自定义移除行为**
 
 ```typescript
 // packages/finance/src/index.ts
-import { Plugin } from 'cordis'
-import { ErpPlugin } from '@cordis/erp-kernel'
+export const financePlugin: ErpPlugin = {
+  name: 'finance',
+  version: '1.0.0',
+  tables,
+  routes,
+  events,
 
-export class FinancePlugin extends Plugin {
-  static inject = ['db', 'auth'] as const
-  
-  name = 'finance'
-  version = '1.0.0'
-  
-  migrations = [
-    {
-      name: 'create_accounts_table',
-      up: `
-        CREATE TABLE accounts (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          code VARCHAR(20) NOT NULL UNIQUE,
-          name VARCHAR(100) NOT NULL,
-          type VARCHAR(20) NOT NULL,
-          parent_id UUID REFERENCES accounts(id),
-          created_at TIMESTAMP DEFAULT NOW()
-        )
-      `,
-      down: 'DROP TABLE accounts',
+  onInit: async (ctx) => {
+    ctx.plugin(FinanceService)
+  },
+
+  // 自定义卸载行为：先备份再删除
+  onUninstall: async (ctx) => {
+    const db = ctx['db'] as any
+    // 1. 备份数据到归档表
+    await db.instance
+      .insertInto('finance_archive')
+      .expression(db.instance.selectFrom('finance_accounts').selectAll())
+      .execute()
+
+    // 2. 记录卸载日志
+    await db.instance
+      .insertInto('system_audit_log')
+      .values({ action: 'plugin_uninstalled', plugin: 'finance', timestamp: new Date() })
+      .execute()
+  },
+
+  // down 迁移：删除表
+  migrations: {
+    up: async (db) => { /* 创建表（自动生成） */ },
+    down: async (db) => {
+      await db.schema.dropTable('finance_journal_lines').execute()
+      await db.schema.dropTable('finance_journal_entries').execute()
+      await db.schema.dropTable('finance_accounts').execute()
     },
-  ]
-  
-  routes = [
-    {
-      method: 'GET',
-      path: '/api/finance/accounts',
-      handler: this.getAccounts.bind(this),
-      auth: true,
-    },
-  ]
-  
-  events = [
-    {
-      name: 'inventory:stock-moved',
-      handler: this.handleStockMoved.bind(this),
-    },
-  ]
+  },
 }
 ```
+
+**安全措施：**
+- **确认机制**: 移除前需要用户确认
+- **数据备份**: 建议插件先备份再删除
+- **审计日志**: 记录所有移除操作
+- **级联检查**: 检查是否有其他插件依赖此表
 
 ### 2.5 应用入口
 
 ```typescript
 // apps/erp-server/src/index.ts
 import { Context } from 'cordis'
-import { DatabaseService } from '@cordis/erp-services'
-import { AuthService } from '@cordis/erp-services'
-import { ErpKernel } from '@cordis/erp-kernel'
-import { FinancePlugin } from '@cordis/finance'
-import { InventoryPlugin } from '@cordis/inventory'
+import { ErpKernelService } from '@cordis/erp-kernel'
+import { ApiService, sessionMiddleware } from '@cordis/erp-api'
+import { financePlugin } from '@cordis/erp-finance'
 
 const ctx = new Context()
 
-// 加载核心服务
-ctx.plugin(DatabaseService, {
-  databaseUrl: process.env.DATABASE_URL,
-})
-
-ctx.plugin(AuthService, {
-  sessionSecret: process.env.SESSION_SECRET,
-  sessionMaxAge: 7 * 24 * 60 * 60 * 1000,
-})
-
-ctx.plugin(ErpKernel, {
+// 注册 ERP 内核服务
+ctx.plugin(ErpKernelService, {
   port: parseInt(process.env.PORT || '3000'),
+  host: process.env.HOST || 'localhost',
 })
 
-ctx.plugin(FinancePlugin, {})
-ctx.plugin(InventoryPlugin, {})
+// 注册 API 服务
+ctx.plugin(ApiService, {
+  port: parseInt(process.env.PORT || '3000'),
+  host: process.env.HOST || 'localhost',
+})
 
+// 等待插件初始化
 await ctx.fiber.await()
+
+// 注册业务插件
+ctx.erp.registerPlugin(financePlugin)
+
+// 注册中间件
+ctx.api.use(sessionMiddleware)
+
+// 启动服务器
+await ctx.api.start()
 ```
 
 ### 2.6 事件驱动的模块通信

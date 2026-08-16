@@ -1,6 +1,9 @@
 import { Context, Service } from 'cordis'
 import { IncomingMessage, ServerResponse, createServer } from 'http'
 import { ErpKernelService, RouteDefinition } from '@cordis/erp-kernel'
+import { sessionMiddleware } from './middleware'
+
+export { sessionMiddleware }
 
 declare module 'cordis' {
   interface Context {

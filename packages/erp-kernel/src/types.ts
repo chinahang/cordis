@@ -1,9 +1,19 @@
 import { Context } from 'cordis'
+import { Kysely } from 'kysely'
 
-export interface Migration {
+export interface ColumnDefinition {
   name: string
-  up: string
-  down: string
+  type: string
+  primary?: boolean
+  unique?: boolean
+  notNull?: boolean
+  default?: string
+  references?: string  // 格式: 'table_name(column_name)'
+}
+
+export interface TableDefinition {
+  name: string
+  columns: ColumnDefinition[]
 }
 
 export interface RouteDefinition {
@@ -22,11 +32,20 @@ export interface EventDefinition {
 export interface ErpPlugin {
   name: string
   version: string
-  migrations: Migration[]
+  tables?: TableDefinition[]
   routes: RouteDefinition[]
   events: EventDefinition[]
+  
+  // 迁移脚本
+  migrations?: {
+    up: (db: Kysely<any>) => Promise<void>
+    down: (db: Kysely<any>) => Promise<void>
+  }
+  
+  // 生命周期钩子
   onInit?: (ctx: Context) => Promise<void>
   onDestroy?: (ctx: Context) => Promise<void>
+  onUninstall?: (ctx: Context) => Promise<void>  // 插件卸载钩子
 }
 
 export interface ErpKernelConfig {

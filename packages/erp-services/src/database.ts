@@ -32,7 +32,4 @@ export class DatabaseService extends Service {
     await this._pool.end()
   }
   
-  async execute(query: string, params?: any[]) {
-    return this._db.executeQuery(this._db.dynamic.raw(query))
-  }
 }

@@ -1,0 +1,21 @@
+{
+  "name": "@cordis/erp-finance",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./lib/index.js",
+      "require": "./lib/index.cjs",
+      "types": "./lib/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "yakumo esbuild && yakumo tsc"
+  },
+  "dependencies": {
+    "@cordis/erp-kernel": "workspace:*",
+    "cordis": "^4.0.0-rc.8"
+  }
+}
